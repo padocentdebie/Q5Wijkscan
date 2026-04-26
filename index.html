@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SGB-Overleg: Wijkscan Ravenstein</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getDatabase, ref, set, onValue, remove } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+        // Firebase configuratie
+        const firebaseConfig = {
+            apiKey: "AIzaSyBEod8zm1jvvkmPbe6cA_SQo2U_esC9yTY",
+            authDomain: "aangiftebotje.firebaseapp.com",
+            databaseURL: "https://aangiftebotje-default-rtdb.europe-west1.firebasedatabase.app",
+            projectId: "aangiftebotje",
+            storageBucket: "aangiftebotje.firebasestorage.app",
+            messagingSenderId: "825633841222",
+            appId: "1:825633841222:web:15d93d08e2b719285dea47"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+
+        let huidigeKlas = "";
+        let huidigeRol = "";
+
+        // Login functie
+        window.login = function() {
+            const naam = document.getElementById('voornaam').value;
+            huidigeKlas = document.getElementById('klas').value;
+            huidigeRol = document.getElementById('rol').value;
+
+            if(!naam) return alert("Vul eerst je naam in!");
+
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('main-app').classList.remove('hidden');
+            
+            if(huidigeRol === 'Docent') {
+                document.getElementById('docent-panel').classList.remove('hidden');
+            }
+
+            setupLiveFeed(huidigeKlas, huidigeRol, naam);
+            listenForWijkdata(huidigeKlas);
+        };
+
+        // Opslaan van de broninformatie (Alleen docent)
+        window.saveWijkdata = function() {
+            const hardeData = document.getElementById('edit-harde-data').value;
+            const zachteInfo = document.getElementById('edit-zachte-info').value;
+            const fysiekeScan = document.getElementById('edit-fysieke-scan').value;
+
+            set(ref(db, `wijkscans/${huidigeKlas}`), { hardeData, zachteInfo, fysiekeScan });
+            alert("Systeemdata succesvol bijgewerkt voor " + huidigeKlas);
+        };
+
+        // De "Database Schoonmaak" (Harde reset)
+        window.fullReset = function() {
+            if(confirm("⚠ CRITIEKE ACTIE: Dit wist de volledige chat en alle bronteksten voor deze wijk! Weet je het zeker?")) {
+                remove(ref(db, `wijkscans/${huidigeKlas}`));
+                remove(ref(db, `wijkoverleg/${huidigeKlas}`));
+                alert("Database is volledig leeg voor deze sessie.");
+                location.reload(); 
+            }
+        };
+
+        // Luisteren naar wijzigingen in de bronteksten
+        function listenForWijkdata(klas) {
+            const dataRef = ref(db, `wijkscans/${klas}`);
+            onValue(dataRef, (snapshot) => {
+                const data = snapshot.val();
+                if(data) {
+                    document.getElementById('display-harde-data').innerText = data.hardeData || "Geen systeemdata beschikbaar.";
+                    document.getElementById('display-zachte-info').innerText = data.zachteInfo || "Geen signalen uit de wijk.";
+                    document.getElementById('display-fysieke-scan').innerText = data.fysiekeScan || "Geen omgevingsanalyse.";
+                    
+                    if(huidigeRol === 'Docent') {
+                        document.getElementById('edit-harde-data').value = data.hardeData || "";
+                        document.getElementById('edit-zachte-info').value = data.zachteInfo || "";
+                        document.getElementById('edit-fysieke-scan').value = data.fysiekeScan || "";
+                    }
+                }
+            });
+        }
+
+        // De live chat/overleg functionaliteit
+        function setupLiveFeed(klas, rol, naam) {
+            const feedRef = ref(db, `wijkoverleg/${klas}`);
+            document.getElementById('user-display').innerText = `GEBIED: ${klas} | ${rol}: ${naam}`;
+
+            document.getElementById('send-btn').onclick = () => {
+                const tekst = document.getElementById('input-tekst').value;
+                if(!tekst) return;
+                set(ref(db, `wijkoverleg/${klas}/${rol}_${naam}_${Date.now()}`), { 
+                    naam, 
+                    rol, 
+                    tekst, 
+                    timestamp: Date.now() 
+                });
+                document.getElementById('input-tekst').value = '';
+            };
+
+            onValue(feedRef, (snapshot) => {
+                const display = document.getElementById('live-feed-display');
+                display.innerHTML = '';
+                const data = snapshot.val();
+                if(data) {
+                    Object.values(data).sort((a,b) => a.timestamp - b.timestamp).forEach(entry => {
+                        const div = document.createElement('div');
+                        let borderColor = 'border-slate-400 bg-slate-50';
+                        if(entry.rol === 'Wijkagent') borderColor = 'border-blue-700 bg-blue-50';
+                        if(entry.rol === 'Analist') borderColor = 'border-emerald-700 bg-emerald-50';
+                        if(entry.rol === 'Jurist') borderColor = 'border-purple-700 bg-purple-50';
+                        if(entry.rol === 'Docent') borderColor = 'border-amber-700 bg-amber-50';
+
+                        div.className = `p-3 mb-2 rounded border-l-4 shadow-sm ${borderColor}`;
+                        div.innerHTML = `<span class="text-[10px] font-bold uppercase text-slate-500">${entry.rol} ${entry.naam}</span><p class="text-sm text-slate-900">${entry.tekst}</p>`;
+                        display.appendChild(div);
+                    });
+                    display.scrollTop = display.scrollHeight;
+                }
+            });
+        }
+    </script>
+    <style>
+        body { background-color: #0f172a; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .scroll-box { height: 160px; overflow-y: auto; }
+        .dossier-paper { background-color: #f8fafc; color: #1e293b; border: 1px solid #cbd5e1; }
+    </style>
+</head>
+<body class="p-2 md:p-4 text-slate-200">
+
+    <div id="login-screen" class="max-w-md mx-auto mt-20 bg-slate-800 p-8 rounded-lg shadow-2xl border-b-4 border-blue-600">
+        <h1 class="text-2xl font-bold mb-6 text-center text-blue-400 uppercase tracking-widest">SGB Wijkscan Tool</h1>
+        <div class="space-y-4 text-slate-900">
+            <input type="text" id="voornaam" placeholder="Naam Student / Docent" class="w-full p-3 rounded">
+            <select id="klas" class="w-full p-3 rounded">
+                <option value="Ravenstein">Wijk: Ravenstein</option>
+                <option value="Noord-Centrum">Wijk: Noord-Centrum</option>
+                <option value="Havenkwartier">Wijk: Havenkwartier</option>
+            </select>
+            <select id="rol" class="w-full p-3 rounded font-bold">
+                <option value="Docent">DOCENT (Regie & Reset)</option>
+                <option value="Wijkagent">Wijkagent</option>
+                <option value="Analist">Informatie-analist</option>
+                <option value="Jurist">Juridisch Adviseur</option>
+                <option value="Netwerkpartner">Jeugdwerk / Gemeente</option>
+            </select>
+            <button onclick="login()" class="w-full bg-blue-700 text-white py-3 rounded font-bold hover:bg-blue-600 transition shadow-lg uppercase">Start Gebiedsonderzoek</button>
+        </div>
+    </div>
+
+    <div id="main-app" class="hidden max-w-[1600px] mx-auto space-y-4">
+        
+        <div class="flex justify-between items-center border-b border-slate-700 pb-2">
+            <h2 id="user-display" class="text-blue-400 font-bold uppercase tracking-wider text-sm"></h2>
+            <div class="flex gap-4 items-center">
+                <span class="text-[10px] text-green-500 animate-pulse">● LIVE</span>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            
+            <div id="docent-panel" class="hidden lg:col-span-3 space-y-4 bg-slate-900 p-4 rounded-lg border-2 border-blue-600">
+                <h3 class="text-blue-400 font-bold uppercase text-xs text-center">Scenario Regie</h3>
+                <div class="space-y-3">
+                    <div>
+                        <label class="text-[10px] uppercase font-bold text-slate-400">1. Systeemdata (HKS/BVI):</label>
+                        <textarea id="edit-harde-data" class="w-full p-2 text-xs text-slate-900 rounded h-20"></textarea>
+                    </div>
+                    <div>
+                        <label class="text-[10px] uppercase font-bold text-slate-400">2. Signalen (Zacht):</label>
+                        <textarea id="edit-zachte-info" class="w-full p-2 text-xs text-slate-900 rounded h-20"></textarea>
+                    </div>
+                    <div>
+                        <label class="text-[10px] uppercase font-bold text-slate-400">3. Omgevingsanalyse:</label>
+                        <textarea id="edit-fysieke-scan" class="w-full p-2 text-xs text-slate-900 rounded h-20"></textarea>
+                    </div>
+                    
+                    <button onclick="saveWijkdata()" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 rounded shadow-lg transition text-xs">BRONNEN UPDATEN</button>
+                    
+                    <div class="pt-4 border-t border-slate-800">
+                        <button onclick="fullReset()" class="w-full bg-red-900 hover:bg-red-700 text-white py-2 rounded text-[10px] font-bold transition">
+                            DATABASE VOLLEDIG WISSEN
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-4 space-y-4">
+                <div class="bg-slate-800 p-4 rounded-lg shadow-xl border border-slate-700">
+                    <h3 class="text-blue-400 font-bold mb-1 text-[10px] uppercase">1. Systeemdata</h3>
+                    <div id="display-harde-data" class="dossier-paper p-3 text-xs scroll-box rounded font-mono">Laden...</div>
+                </div>
+                <div class="bg-slate-800 p-4 rounded-lg shadow-xl border border-slate-700">
+                    <h3 class="text-blue-400 font-bold mb-1 text-[10px] uppercase">2. Signalen uit de wijk</h3>
+                    <div id="display-zachte-info" class="dossier-paper p-3 text-xs scroll-box rounded italic">Laden...</div>
+                </div>
+                <div class="bg-slate-800 p-4 rounded-lg shadow-xl border border-slate-700">
+                    <h3 class="text-blue-400 font-bold mb-1 text-[10px] uppercase">3. Omgevingsanalyse</h3>
+                    <div id="display-fysieke-scan" class="dossier-paper p-3 text-xs scroll-box rounded">Laden...</div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-5 flex flex-col h-[750px] space-y-4">
+                <div class="bg-white rounded shadow-2xl flex-grow overflow-hidden flex flex-col">
+                    <div class="bg-slate-700 p-2 text-white text-center font-bold text-xs uppercase">Logboek SGB-Overleg</div>
+                    <div id="live-feed-display" class="flex-grow p-4 overflow-y-auto space-y-3"></div>
+                </div>
+                <div class="bg-slate-800 p-4 rounded-lg border-t-4 border-blue-600 shadow-xl">
+                    <textarea id="input-tekst" rows="3" class="w-full p-3 rounded text-slate-900 text-sm border-none focus:ring-2 focus:ring-blue-500" placeholder="Typ je analyse of actiepunt..."></textarea>
+                    <button id="send-btn" class="mt-2 w-full bg-blue-700 text-white py-3 rounded font-bold uppercase hover:bg-blue-600 transition shadow-lg">Verstuur naar team</button>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</body>
+</html>
